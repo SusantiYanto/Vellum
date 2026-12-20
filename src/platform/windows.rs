@@ -275,23 +275,23 @@ pub fn attach_wallpaper_window(
 
     unsafe {
         // Convert to a borderless, non-activating child window so clicks go to desktop icons.
-        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
-        let remove_style = (WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_BORDER).0 as isize;
-        let add_style = (WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN).0 as isize;
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE) as u32;
+        let remove_style = (WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_BORDER).0;
+        let add_style = (WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | WS_CLIPCHILDREN).0;
         let new_style = (style & !remove_style) | add_style;
-        SetWindowLongPtrW(hwnd, GWL_STYLE, new_style);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, new_style as _);
 
-        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
-        let remove_ex = WS_EX_APPWINDOW.0 as isize;
-        let mut add_ex = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT).0 as isize;
+        let ex_style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        let remove_ex = WS_EX_APPWINDOW.0;
+        let mut add_ex = (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT).0;
         // On Windows 11 24H2/25H2+ Raised Desktop, Progman uses WS_EX_NOREDIRECTIONBITMAP.
         // A child window MUST have WS_EX_LAYERED + LWA_ALPHA(255) set BEFORE SetParent so DWM
         // creates a visual surface and composites it between SHELLDLL_DefView and WorkerW.
         if mode == AttachmentMode::Windows11RaisedDesktop {
-            add_ex |= WS_EX_LAYERED.0 as isize;
+            add_ex |= WS_EX_LAYERED.0;
         }
         let new_ex = (ex_style & !remove_ex) | add_ex;
-        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex);
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, new_ex as _);
 
         if mode == AttachmentMode::Windows11RaisedDesktop {
             let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA);

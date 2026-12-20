@@ -107,8 +107,10 @@ jobs:
       - name: Build WiX MSI installer (.msi)
         shell: pwsh
         run: |
-          dotnet tool install --global wix --version 4.0.5
           $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          if (-not (Get-Command wix -ErrorAction SilentlyContinue)) {
+            dotnet tool install --global wix --version 4.0.5
+          }
           $ver = "${{ needs.prepare.outputs.version }}"
           $arch = "${{ matrix.arch }}"
           $binFull = (Resolve-Path "target\${{ matrix.target }}\release\vellum.exe").Path
@@ -193,6 +195,7 @@ jobs:
           RPMTOP="$(pwd)/dist/rpmbuild"
           mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
           cat > "$RPMTOP/SPECS/vellum.spec" <<EOF
+          %global debug_package %{nil}
           Name:           vellum
           Version:        ${VER}
           Release:        1%{?dist}
@@ -255,7 +258,7 @@ jobs:
   build-macos:
     needs: prepare
     name: macOS (Apple Silicon, Intel & Universal)
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 

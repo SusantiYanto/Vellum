@@ -21,12 +21,10 @@
 
     <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable" Guid="B7F21D90-3A61-4D88-90A2-12E3C5F8A911">
-        <File Id="VellumExe" Source="$(var.BinaryPath)" Name="vellum.exe" KeyPath="yes" />
-        <RemoveFolder Id="CleanInstallFolder" On="uninstall" />
-      </Component>
-      <Component Id="LicenseFiles" Guid="C8193A42-6D10-4E77-8B31-45F9A2C7D012">
+        <File Id="VellumExe" Source="$(var.BinaryPath)" Name="vellum.exe" />
         <File Id="LicenseMit" Source="LICENSE-MIT" />
         <File Id="LicenseApache" Source="LICENSE-APACHE" />
+        <RemoveFolder Id="CleanInstallFolder" On="uninstall" />
         <RegistryValue Root="HKCU" Key="Software\SusantiYanto\Vellum" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
       </Component>
     </ComponentGroup>
