@@ -1,0 +1,386 @@
+name: Release (Windows, Linux, macOS)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          VER="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VER}" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: prepare
+    name: Windows (${{ matrix.arch }})
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            target: x86_64-pc-windows-msvc
+            wix_arch: x64
+          - arch: x86
+            target: i686-pc-windows-msvc
+            wix_arch: x86
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: win-${{ matrix.arch }}
+
+      - name: Build release binary
+        run: cargo build --release --target ${{ matrix.target }}
+
+      - name: Package Portable EXE & ZIP
+        shell: pwsh
+        run: |
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $arch = "${{ matrix.arch }}"
+          $bin = "target\${{ matrix.target }}\release\vellum.exe"
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+
+          # 1. Standalone portable EXE
+          Copy-Item $bin "dist\Vellum_${ver}_windows_${arch}_portable.exe"
+
+          # 2. Portable ZIP (includes portable.flag so settings & wallpapers stay next to exe)
+          $stage = "dist\stage_${arch}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item $bin "$stage\vellum.exe"
+          Copy-Item LICENSE-MIT, LICENSE-APACHE "$stage\"
+          Set-Content -Path "$stage\portable.flag" -Value "portable"
+          Compress-Archive -Path "$stage\*" -DestinationPath "dist\Vellum_${ver}_windows_${arch}_portable.zip" -Force
+          Remove-Item -Recurse -Force $stage
+
+      - name: Build Inno Setup installer (-setup.exe)
+        shell: pwsh
+        run: |
+          $iscc = Get-Command iscc -ErrorAction SilentlyContinue
+          if (-not $iscc) {
+            if (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") {
+              $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            } else {
+              choco install innosetup -y --no-progress
+              $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            }
+          } else {
+            $isccPath = $iscc.Source
+          }
+          $binFull = (Resolve-Path "target\${{ matrix.target }}\release\vellum.exe").Path
+          & $isccPath `
+            "/DAppVersion=${{ needs.prepare.outputs.version }}" `
+            "/DAppArch=${{ matrix.arch }}" `
+            "/DBinaryPath=$binFull" `
+            "packaging\windows\vellum.iss"
+
+      - name: Build WiX MSI installer (.msi)
+        shell: pwsh
+        run: |
+          dotnet tool install --global wix --version 4.0.5
+          $env:PATH = "$env:USERPROFILE\.dotnet\tools;$env:PATH"
+          $ver = "${{ needs.prepare.outputs.version }}"
+          $arch = "${{ matrix.arch }}"
+          $binFull = (Resolve-Path "target\${{ matrix.target }}\release\vellum.exe").Path
+          wix build packaging\windows\vellum.wxs `
+            -arch ${{ matrix.wix_arch }} `
+            -d "AppVersion=$ver" `
+            -d "BinaryPath=$binFull" `
+            -o "dist\Vellum_${ver}_windows_${arch}.msi"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: dist/Vellum_*
+
+  build-linux:
+    needs: prepare
+    name: Linux (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux build & packaging dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libasound2-dev libgtk-3-dev \
+            libayatana-appindicator3-dev libxdo-dev \
+            rpm desktop-file-utils
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x64
+
+      - name: Build release binary
+        run: cargo build --release
+
+      - name: Package Portable .tar.gz, .deb, .rpm, and .AppImage
+        run: |
+          set -euo pipefail
+          VER="${{ needs.prepare.outputs.version }}"
+          mkdir -p dist
+
+          # 1. Portable tar.gz
+          STAGE="dist/Vellum_${VER}_linux_x64_portable"
+          mkdir -p "$STAGE"
+          cp target/release/vellum "$STAGE/vellum"
+          chmod +x "$STAGE/vellum"
+          cp LICENSE-MIT LICENSE-APACHE "$STAGE/"
+          echo "portable" > "$STAGE/portable.flag"
+          tar -C dist -czf "dist/Vellum_${VER}_linux_x64_portable.tar.gz" "Vellum_${VER}_linux_x64_portable"
+          rm -rf "$STAGE"
+
+          # 2. Debian / Ubuntu .deb
+          DEB="dist/deb-root"
+          mkdir -p "$DEB/DEBIAN" \
+                   "$DEB/usr/bin" \
+                   "$DEB/usr/share/applications" \
+                   "$DEB/usr/share/icons/hicolor/256x256/apps"
+          cp target/release/vellum "$DEB/usr/bin/vellum"
+          chmod 755 "$DEB/usr/bin/vellum"
+          cp packaging/linux/vellum.desktop "$DEB/usr/share/applications/vellum.desktop"
+          cp assets/icons/vellum_icon.png "$DEB/usr/share/icons/hicolor/256x256/apps/vellum.png"
+          cat > "$DEB/DEBIAN/control" <<EOF
+          Package: vellum
+          Version: ${VER}
+          Section: utils
+          Priority: optional
+          Architecture: amd64
+          Maintainer: SusantiYanto <mukizasite@gmail.com>
+          Depends: libc6, libgtk-3-0t64 | libgtk-3-0, libasound2t64 | libasound2, libxdo3
+          Recommends: ffmpeg, libayatana-appindicator3-1
+          Description: Lightweight GPU-accelerated desktop wallpaper engine
+           Vellum renders static images, animated GIF/WebP, and hardware-accelerated
+           video wallpapers with 30 real-time 60 FPS GPU transitions.
+          EOF
+          dpkg-deb --root-owner-group --build "$DEB" "dist/Vellum_${VER}_linux_amd64.deb"
+          rm -rf "$DEB"
+
+          # 3. Fedora / RHEL .rpm
+          RPMTOP="$(pwd)/dist/rpmbuild"
+          mkdir -p "$RPMTOP"/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+          cat > "$RPMTOP/SPECS/vellum.spec" <<EOF
+          Name:           vellum
+          Version:        ${VER}
+          Release:        1%{?dist}
+          Summary:        Lightweight GPU-accelerated desktop wallpaper engine
+          License:        MIT OR Apache-2.0
+          URL:            https://github.com/SusantiYanto/Vellum
+
+          %description
+          Lightweight GPU-accelerated desktop wallpaper engine written in Rust
+          with 30 real-time 60 FPS GPU transitions and low idle RAM usage.
+
+          %install
+          mkdir -p %{buildroot}/usr/bin
+          mkdir -p %{buildroot}/usr/share/applications
+          mkdir -p %{buildroot}/usr/share/icons/hicolor/256x256/apps
+          install -m 755 $(pwd)/target/release/vellum %{buildroot}/usr/bin/vellum
+          install -m 644 $(pwd)/packaging/linux/vellum.desktop %{buildroot}/usr/share/applications/vellum.desktop
+          install -m 644 $(pwd)/assets/icons/vellum_icon.png %{buildroot}/usr/share/icons/hicolor/256x256/apps/vellum.png
+
+          %files
+          /usr/bin/vellum
+          /usr/share/applications/vellum.desktop
+          /usr/share/icons/hicolor/256x256/apps/vellum.png
+          EOF
+          rpmbuild --define "_topdir $RPMTOP" -bb "$RPMTOP/SPECS/vellum.spec"
+          cp "$RPMTOP"/RPMS/x86_64/*.rpm "dist/Vellum_${VER}_linux_x86_64.rpm"
+          rm -rf "$RPMTOP"
+
+          # 4. Universal .AppImage
+          APPDIR="dist/Vellum.AppDir"
+          mkdir -p "$APPDIR/usr/bin" \
+                   "$APPDIR/usr/share/applications" \
+                   "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+          cp target/release/vellum "$APPDIR/usr/bin/vellum"
+          chmod 755 "$APPDIR/usr/bin/vellum"
+          cp packaging/linux/vellum.desktop "$APPDIR/vellum.desktop"
+          cp packaging/linux/vellum.desktop "$APPDIR/usr/share/applications/vellum.desktop"
+          cp assets/icons/vellum_icon.png "$APPDIR/vellum.png"
+          cp assets/icons/vellum_icon.png "$APPDIR/.DirIcon"
+          cp assets/icons/vellum_icon.png "$APPDIR/usr/share/icons/hicolor/256x256/apps/vellum.png"
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/usr/bin/env sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/vellum" "$@"
+          EOF
+          chmod 755 "$APPDIR/AppRun"
+
+          curl -fsSL -o dist/appimagetool \
+            https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x dist/appimagetool
+          ARCH=x86_64 dist/appimagetool --appimage-extract-and-run \
+            "$APPDIR" "dist/Vellum_${VER}_linux_amd64.AppImage"
+          rm -rf "$APPDIR" dist/appimagetool
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: dist/Vellum_*
+
+  build-macos:
+    needs: prepare
+    name: macOS (Apple Silicon, Intel & Universal)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: macos-universal
+
+      - name: Build Apple Silicon (arm64) & Intel (x64) release binaries
+        run: |
+          cargo build --release --target aarch64-apple-darwin
+          cargo build --release --target x86_64-apple-darwin
+
+      - name: Generate .icns, Bundle Vellum.app, and Package .dmg / .pkg / .zip
+        run: |
+          set -euo pipefail
+          VER="${{ needs.prepare.outputs.version }}"
+          mkdir -p dist
+
+          # 1. Generate multi-resolution macOS Vellum.icns from master 256px PNG
+          ICONSET="dist/Vellum.iconset"
+          mkdir -p "$ICONSET"
+          for sz in 16 32 64 128 256; do
+            sips -z "$sz" "$sz" assets/icons/vellum_icon.png --out "$ICONSET/icon_${sz}x${sz}.png" >/dev/null
+          done
+          cp "$ICONSET/icon_32x32.png"   "$ICONSET/icon_16x16@2x.png"
+          cp "$ICONSET/icon_64x64.png"   "$ICONSET/icon_32x32@2x.png"
+          cp "$ICONSET/icon_256x256.png" "$ICONSET/icon_128x128@2x.png"
+          sips -z 512 512 assets/icons/vellum_icon.png --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512 assets/icons/vellum_icon.png --out "$ICONSET/icon_512x512.png" >/dev/null
+          iconutil -c icns "$ICONSET" -o dist/Vellum.icns
+          rm -rf "$ICONSET"
+
+          # 2. Combine into Universal (fat) Mach-O binary
+          lipo -create \
+            target/aarch64-apple-darwin/release/vellum \
+            target/x86_64-apple-darwin/release/vellum \
+            -output dist/vellum-universal
+
+          make_app_bundle() {
+            local BIN="$1"
+            local OUT_APP="$2"
+            rm -rf "$OUT_APP"
+            mkdir -p "$OUT_APP/Contents/MacOS" "$OUT_APP/Contents/Resources"
+            cp "$BIN" "$OUT_APP/Contents/MacOS/vellum"
+            chmod +x "$OUT_APP/Contents/MacOS/vellum"
+            cp dist/Vellum.icns "$OUT_APP/Contents/Resources/Vellum.icns"
+            sed "s/__VERSION__/${VER}/g" packaging/macos/Info.plist > "$OUT_APP/Contents/Info.plist"
+            codesign --force --deep --sign - "$OUT_APP"
+          }
+
+          make_dmg() {
+            local APP_PATH="$1"
+            local DMG_PATH="$2"
+            local STAGE="dist/dmg-stage"
+            rm -rf "$STAGE" "$DMG_PATH"
+            mkdir -p "$STAGE"
+            cp -R "$APP_PATH" "$STAGE/Vellum.app"
+            ln -s /Applications "$STAGE/Applications"
+            hdiutil create -volname "Vellum ${VER}" -srcfolder "$STAGE" -ov -format UDZO "$DMG_PATH"
+            rm -rf "$STAGE"
+          }
+
+          # Apple Silicon (arm64)
+          make_app_bundle target/aarch64-apple-darwin/release/vellum dist/arm64/Vellum.app
+          make_dmg dist/arm64/Vellum.app "dist/Vellum_${VER}_macos_arm64.dmg"
+          ditto -c -k --sequesterRsrc --keepParent dist/arm64/Vellum.app "dist/Vellum_${VER}_macos_arm64_portable.zip"
+
+          # Intel (x64)
+          make_app_bundle target/x86_64-apple-darwin/release/vellum dist/x64/Vellum.app
+          make_dmg dist/x64/Vellum.app "dist/Vellum_${VER}_macos_x64.dmg"
+          ditto -c -k --sequesterRsrc --keepParent dist/x64/Vellum.app "dist/Vellum_${VER}_macos_x64_portable.zip"
+
+          # Universal (arm64 + x64) DMG & PKG
+          make_app_bundle dist/vellum-universal dist/universal/Vellum.app
+          make_dmg dist/universal/Vellum.app "dist/Vellum_${VER}_macos_universal.dmg"
+
+          pkgbuild \
+            --component dist/universal/Vellum.app \
+            --install-location /Applications \
+            --identifier com.susantiyanto.vellum \
+            --version "${VER}" \
+            dist/vellum-component.pkg
+          productbuild \
+            --package dist/vellum-component.pkg \
+            "dist/Vellum_${VER}_macos_universal.pkg"
+
+          rm -rf dist/arm64 dist/x64 dist/universal dist/vellum-universal dist/vellum-component.pkg dist/Vellum.icns
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-all
+          path: dist/Vellum_*
+
+  publish:
+    needs: [prepare, build-windows, build-linux, build-macos]
+    name: Publish GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum Vellum_* > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ needs.prepare.outputs.tag }}"
+          TITLE="Vellum ${TAG} - Windows, Linux & macOS Release"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release edit "$TAG" --title "$TITLE" --notes-file docs/RELEASE_NOTES.md --latest
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* --title "$TITLE" --notes-file docs/RELEASE_NOTES.md --latest
+          fi

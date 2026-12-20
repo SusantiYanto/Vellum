@@ -1,0 +1,93 @@
+[package]
+name = "vellum"
+version = "0.1.0"
+edition = "2021"
+description = "Vellum — Lightweight, GPU-accelerated desktop wallpaper engine in Rust"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+# Core serialization & config
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "0.8"
+
+# Logging & utilities
+log = "0.4"
+env_logger = "0.11"
+dirs = "6.0"
+rand = "0.9"
+walkdir = "2.5"
+pollster = "0.4"
+bytemuck = { version = "1.21", features = ["derive"] }
+raw-window-handle = "0.6"
+
+# GPU rendering & windowing
+wgpu = "24.0"
+winit = "0.30"
+
+# Images & animated GIF/WebP
+image = { version = "0.25", default-features = false, features = [
+    "jpeg",
+    "png",
+    "bmp",
+    "webp",
+    "gif",
+    "tiff",
+] }
+
+# Audio playback (only active when video audio is unmuted)
+rodio = { version = "0.20", default-features = false }
+
+# Desktop integration: Tray, Global Hotkeys, File Watcher, File Dialog
+tray-icon = "0.20"
+global-hotkey = "0.7"
+notify = "8.0"
+rfd = "0.15"
+
+# Settings UI (runs in isolated child process `vellum --settings`)
+# Embedded Plus Jakarta Sans + DM Mono replace eframe's ~1.5 MB default fonts.
+eframe = { version = "0.31", default-features = false, features = [
+    "glow",
+    "accesskit",
+] }
+egui = { version = "0.31", default-features = false }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Required on Linux to initialize and pump the GTK3 loop used by tray-icon.
+gtk = "0.18"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+# Custom monochrome dark tray popup menu (Windows layered popup matching JustClock)
+tiny-skia = "0.11"
+ab_glyph = "0.2"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "windows")'.build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true
+panic = "abort"

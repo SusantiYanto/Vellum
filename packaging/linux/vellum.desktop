@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Vellum
+GenericName=Wallpaper Engine
+Comment=Lightweight, GPU-accelerated desktop wallpaper engine
+Exec=vellum
+Icon=vellum
+Terminal=false
+Categories=Utility;Graphics;DesktopSettings;
+Keywords=wallpaper;video;gpu;desktop;rust;
+StartupNotify=false

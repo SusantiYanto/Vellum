@@ -1,0 +1,38 @@
+# Rust build artifacts
+/target/
+**/*.rs.bk
+
+# Release & packaging outputs
+/dist/
+/release/
+/out/
+*.exe
+*.msi
+*.AppImage
+*.deb
+*.rpm
+*.dmg
+*.pkg
+
+# Local runtime config, cache, & logs
+config.toml
+config.toml.bak
+portable.flag
+daemon.ipc.json
+*.log
+*.tmp
+
+# Local 1-click publish helper (kept local only)
+Publish-To-GitHub.bat
+UPLOAD_KE_GITHUB.bat
+publish-github.ps1
+scripts/publish_to_github.ps1
+
+# OS & editor clutter
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo

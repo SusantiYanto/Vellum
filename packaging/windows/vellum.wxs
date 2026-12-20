@@ -1,0 +1,46 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package
+    Name="Vellum"
+    Manufacturer="SusantiYanto"
+    Version="$(var.AppVersion)"
+    UpgradeCode="9A2D4F61-7B2C-4E11-A8C3-6E1F9B4D7022"
+    Scope="perUser">
+
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Vellum is already installed." />
+    <MediaTemplate EmbedCab="yes" />
+    <Icon Id="VellumIcon.ico" SourceFile="assets\icons\vellum.ico" />
+    <Property Id="ARPPRODUCTICON" Value="VellumIcon.ico" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="INSTALLFOLDER" Name="Vellum" />
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ApplicationProgramsFolder" Name="Vellum" />
+    </StandardDirectory>
+
+    <ComponentGroup Id="ProductComponents" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="B7F21D90-3A61-4D88-90A2-12E3C5F8A911">
+        <File Id="VellumExe" Source="$(var.BinaryPath)" Name="vellum.exe" KeyPath="yes" />
+        <RemoveFolder Id="CleanInstallFolder" On="uninstall" />
+      </Component>
+      <Component Id="LicenseFiles" Guid="C8193A42-6D10-4E77-8B31-45F9A2C7D012">
+        <File Id="LicenseMit" Source="LICENSE-MIT" />
+        <File Id="LicenseApache" Source="LICENSE-APACHE" />
+        <RegistryValue Root="HKCU" Key="Software\SusantiYanto\Vellum" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuShortcuts" Directory="ApplicationProgramsFolder" Guid="D9304B53-7E21-4F88-9C42-56A0B3D8E123">
+      <Shortcut Id="VellumStartShortcut" Name="Vellum" Description="Lightweight GPU Wallpaper Engine" Target="[INSTALLFOLDER]vellum.exe" WorkingDirectory="INSTALLFOLDER" Icon="VellumIcon.ico" />
+      <Shortcut Id="VellumSettingsShortcut" Name="Vellum Settings" Description="Open Vellum Settings" Target="[INSTALLFOLDER]vellum.exe" Arguments="--settings" WorkingDirectory="INSTALLFOLDER" Icon="VellumIcon.ico" />
+      <RemoveFolder Id="CleanProgramMenu" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\SusantiYanto\Vellum" Name="StartMenu" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+
+    <Feature Id="MainFeature" Title="Vellum" Level="1">
+      <ComponentGroupRef Id="ProductComponents" />
+      <ComponentRef Id="StartMenuShortcuts" />
+    </Feature>
+  </Package>
+</Wix>
