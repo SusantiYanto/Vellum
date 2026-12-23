@@ -13,26 +13,43 @@
 *.rpm
 *.dmg
 *.pkg
+*.zip
+*.tar.gz
+*.7z
+*.pdb
 
-# Local runtime config, cache, & logs
+# Local runtime config, cache, backups & logs
 config.toml
 config.toml.bak
 portable.flag
 daemon.ipc.json
 *.log
 *.tmp
+*.bak
+*.old
+*.orig
+.env
+.env.*
+/tmp/
+/temp/
+/scratch/
 
-# Local 1-click publish helper (kept local only)
+# Local 1-click publish/upload helpers (kept local only)
 Publish-To-GitHub.bat
 UPLOAD_KE_GITHUB.bat
+UPLOAD_KODE_KE_GITHUB.bat
 publish-github.ps1
+upload-kode-github.ps1
 scripts/publish_to_github.ps1
 
-# OS & editor clutter
+# OS, editor & AI tool clutter
 .DS_Store
 Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+.claude/
+.cursor/
+.gemini/
 *.swp
 *.swo
